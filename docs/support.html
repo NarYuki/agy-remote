@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGY Remote — Support</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --line: #e5e5ea; --accent: #1ad1b8; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #000; --line: #2c2c2e; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 36px 0 8px; }
+  p, li { color: var(--fg); }
+  .muted { color: var(--muted); font-size: 14px; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  nav a, a { color: var(--accent); }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 56px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+<nav class="muted"><a href="#en">English</a> · <a href="#ja">日本語</a></nav>
+
+<section id="en">
+<h1>AGY Remote — Support</h1>
+<p class="muted">AGY Remote for iPhone, Apple Watch and Android, and agy-connector.</p>
+
+<h2>Contact</h2>
+<p>Email <a href="mailto:agy-help@n4tsu.net">agy-help@n4tsu.net</a> with your question or problem. Please include your phone model, app version (Settings → Version) and, if it is about the connection, the output of <code>agy-connector --version</code>. We usually reply within a few days.</p>
+<p>Bug reports and feature requests are also welcome at <a href="https://github.com/NarYuki/agy-remote/issues">github.com/NarYuki/agy-remote/issues</a>.</p>
+
+<h2>Getting started</h2>
+<ol>
+  <li>On the computer where you use the agy CLI, install the connector: <code>curl -fsSL https://n4t.su/agy/ | sh</code> (macOS / Linux) or <code>irm https://n4t.su/agy/ps | iex</code> (Windows PowerShell).</li>
+  <li>Run <code>agy-connector pair</code> and scan the QR code with the app.</li>
+  <li>Type the 6-digit number shown on the phone into the computer to finish pairing.</li>
+</ol>
+
+<h2>Common questions</h2>
+<p><strong>The app says it can't reach my computer.</strong> Make sure the computer is awake and the connector is running (<code>agy-connector up</code>). If a direct connection is blocked by your network, allow the relay when the app asks.</p>
+<p><strong>No notifications arrive.</strong> Turn notifications on in the app's Settings and in the system settings, and keep the connector up to date (<code>agy-connector update</code>).</p>
+<p><strong>agy is not found.</strong> Install the agy CLI on the computer and sign in to it once; then run <code>agy-connector check</code>.</p>
+<p><strong>How do I unpair a phone?</strong> In the app, Settings → your computer → Unpair; or on the computer, <code>agy-connector devices</code> and <code>agy-connector unpair &lt;id&gt;</code>.</p>
+<p><strong>Does it cost anything or need an account?</strong> No account is needed and the app has no in-app purchases.</p>
+
+<p class="muted"><a href="https://n4t.su/agy/privacy">Privacy policy</a> · <a href="https://github.com/NarYuki/agy-remote">Source code</a></p>
+</section>
+
+<hr>
+
+<section id="ja">
+<h1>AGY Remote — サポート</h1>
+<p class="muted">iPhone、Apple Watch、Android 向け AGY Remote および agy-connector</p>
+
+<h2>お問い合わせ</h2>
+<p>ご質問や不具合については、<a href="mailto:agy-help@n4tsu.net">agy-help@n4tsu.net</a> までメールでお問い合わせください。その際、お使いの端末の機種名、アプリのバージョン（設定 → バージョン）、また接続に関する問題の場合は <code>agy-connector --version</code> の出力結果もあわせてお知らせください。通常、数日以内に返信いたします。</p>
+<p>バグ報告や機能のリクエストは、<a href="https://github.com/NarYuki/agy-remote/issues">github.com/NarYuki/agy-remote/issues</a> でも受け付けています。</p>
+
+<h2>はじめに</h2>
+<ol>
+  <li>agy CLI を使用しているコンピューターにコネクターをインストールします。<code>curl -fsSL https://n4t.su/agy/ | sh</code>（macOS / Linux）または <code>irm https://n4t.su/agy/ps | iex</code>（Windows PowerShell）を実行してください。</li>
+  <li><code>agy-connector pair</code> を実行し、アプリで QR コードをスキャンします。</li>
+  <li>スマートフォンに表示された 6 桁の番号をコンピューターに入力すると、ペアリングが完了します。</li>
+</ol>
+
+<h2>よくある質問</h2>
+<p><strong>コンピューターに接続できないと表示されます。</strong> コンピューターがスリープ状態でないこと、およびコネクターが起動していること（<code>agy-connector up</code>）を確認してください。ネットワークによって直接接続がブロックされている場合は、アプリの確認画面でリレー接続を許可してください。</p>
+<p><strong>通知が届きません。</strong> アプリ内の設定と端末のシステム設定の両方で通知をオンにし、コネクターを最新バージョンに保ってください（<code>agy-connector update</code>）。</p>
+<p><strong>agy が見つかりません。</strong> コンピューターに agy CLI をインストールして一度サインインしてから、<code>agy-connector check</code> を実行してください。</p>
+<p><strong>スマートフォンのペアリングを解除するには？</strong> アプリで「設定」→ 対象のコンピューター →「ペアリングを解除」を選択するか、コンピューター側で <code>agy-connector devices</code> と <code>agy-connector unpair &lt;id&gt;</code> を実行してください。</p>
+<p><strong>料金やアカウントは必要ですか？</strong> アカウントは不要で、アプリ内課金もありません。</p>
+
+<p class="muted"><a href="https://n4t.su/agy/privacy">プライバシーポリシー</a> · <a href="https://github.com/NarYuki/agy-remote">ソースコード</a></p>
+</section>
+</main>
+</body>
+</html>
