@@ -236,7 +236,7 @@ fun Composer(vm: WorkspaceViewModel, state: ComposerState, onPlus: () -> Unit, m
         }
         val livePlan = vm.messages.lastOrNull()?.takeIf { it.live }?.plan.orEmpty()
         Melt(livePlan.isNotEmpty()) { PlanNotice(livePlan) }
-        Melt(readOnly) { OpenInCliNotice(vm.selectedDevice?.name.orEmpty()) }
+        Melt(readOnly) { OpenInCliNotice(vm.selectedDevice?.name.orEmpty(), vm.currentChat?.openIn) }
         Melt(quota != null) {
             SwipeToDismiss(onDismiss = { quota?.let { vm.dismissQuotaNotice(it) } }) {
                 VersionNotice(Icons.Outlined.Speed, stringResource(R.string.low_limit_x, quota?.remaining?.toInt() ?: 0))

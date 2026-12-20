@@ -71,6 +71,7 @@ enum ProtocolV1 {
         if rev == nil, let num: NSNumber = o.field("revision") { rev = num.stringValue }
         var c = ChatSummary(id: key, title: o.field("title") ?? "", folder: place.isEmpty ? nil : place,
                             updated: date(o["updated"]) ?? .distantPast, state: ChatSummary.State(rawValue: raw) ?? .idle)
+        if let src: String = o.field("openIn") { c.openIn = ChatSummary.OpenSource(rawValue: src) }
         c.revision = rev
         return c
     }

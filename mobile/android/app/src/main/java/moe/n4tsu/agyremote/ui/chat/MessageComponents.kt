@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.outlined.BackHand
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
@@ -619,11 +620,20 @@ fun StreamingText(text: String, streaming: Boolean) {
     MarkdownView(visible)
 }
 
-/** Above the composer while the chat is open in an agy CLI window. */
+/** Above the composer while the chat is open in Antigravity Desktop or an agy CLI window. */
 @Composable
-fun OpenInCliNotice(hostName: String) {
+fun OpenInCliNotice(hostName: String, openIn: String? = null) {
     val c = LocalAppColors.current
-    NoticeCapsule(Icons.Outlined.Terminal, if (hostName.isEmpty()) stringResource(R.string.open_in_the_agy_cli_updating_live_close_it_there) else stringResource(R.string.open_in_the_agy_cli_on_x_updating_live_close_it, hostName),
+    val isDesktop = openIn == "desktop"
+    val icon = if (isDesktop) Icons.Outlined.Computer else Icons.Outlined.Terminal
+    val text = if (isDesktop) {
+        if (hostName.isEmpty()) stringResource(R.string.open_in_antigravity_updating_live_close_it_there)
+        else stringResource(R.string.open_in_antigravity_on_x_updating_live_close_it, hostName)
+    } else {
+        if (hostName.isEmpty()) stringResource(R.string.open_in_the_agy_cli_updating_live_close_it_there)
+        else stringResource(R.string.open_in_the_agy_cli_on_x_updating_live_close_it, hostName)
+    }
+    NoticeCapsule(icon, text,
         c.onSurfaceVariant, c.surfaceContainerLow.copy(alpha = 0.9f), c.outlineVariant.copy(alpha = 0.6f))
 }
 

@@ -72,6 +72,13 @@ themselves after checking the same signature (`agy-connector set-auto-update off
 `agy-connector update` checks now). `agy-connector check` tests the connection to agy, and
 `agy-connector set-relay` points notifications at your own push relay.
 
+To target **Antigravity Desktop** (`~/.gemini/antigravity`) instead of the default agy CLI
+(`~/.gemini/antigravity-cli`), switch with `agy-connector set-target desktop` (and run
+`agy-connector login` once if running as a background service without `GEMINI_API_KEY`), then
+restart the connector. Chats currently open in Antigravity Desktop are shown read-only on the phone;
+new chats and replies run from the phone are written to disk and appear in Antigravity Desktop after
+restarting the Desktop app (running Desktop windows do not live-reload external ACP turns).
+
 ## Building from source
 
 Requirements: Xcode 26, Rust (stable, via rustup, with the iOS/Android targets you need),

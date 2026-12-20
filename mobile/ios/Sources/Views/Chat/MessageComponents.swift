@@ -947,13 +947,20 @@ struct StreamingTextView: View {
 
 struct OpenInCliNotice: View {
     let hostName: String
+    var source: ChatSummary.OpenSource = .cli
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Image(systemName: "terminal")
+            Image(systemName: source == .desktop ? "desktopcomputer" : "terminal")
                 .chatFont(12, Font.Weight.semibold)
             Group {
-                if hostName.isEmpty {
+                if source == .desktop {
+                    if hostName.isEmpty {
+                        Text("Open in Antigravity · updating live. Close it there to reply here.")
+                    } else {
+                        Text("Open in Antigravity on \(hostName) · updating live. Close it there to reply here.")
+                    }
+                } else if hostName.isEmpty {
                     Text("Open in the agy CLI · updating live. Close it there to reply here.")
                 } else {
                     Text("Open in the agy CLI on \(hostName) · updating live. Close it there to reply here.")

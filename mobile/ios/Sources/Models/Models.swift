@@ -253,11 +253,14 @@ struct WorkspaceFolder: Identifiable, Equatable, Hashable {
 
 struct ChatSummary: Identifiable, Equatable, Hashable {
     enum State: String { case idle, running, openInCli = "open_in_cli" }
+    enum OpenSource: String, Hashable { case cli, desktop }
     let id: String
     var title: String
     var folder: String?
     var updated: Date
     var state: State
+    /// Which local client holds the chat lock (`desktop` or `cli`), when `state == .openInCli`.
+    var openIn: OpenSource?
     /// Paired computer (endpoint id) the chat lives on.
     var host: String = ""
     /// A revision marker, when the connector sends one; with `updated` it tells changes apart.

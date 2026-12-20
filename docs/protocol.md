@@ -52,7 +52,7 @@ until the user agrees; a scanned or pasted code starts at once.
 No params. Returns the computer and agy, plus app-wide settings.
 
 ```json
-{ "ok": true, "protocol": 1,
+{ "ok": true, "protocol": 1, "target": "desktop" | "cli",
   "computer": { "name": "Mac Pro", "model": "MacPro7,1", "os": "macOS 26.4" },
   "agy": { "name": "…", "version": "…" },
   "connector": { "version": "0.3.0", "minAppVersion": "1.1", "autoUpdate": true, "updateNote": null },
@@ -79,7 +79,7 @@ No params. Returns every chat agy knows, newest first.
 ```json
 { "ok": true, "chats": [ {
     "id": "…", "title": "…", "folder": "/Users/me/app" | null, "updated": "…",
-    "state": "idle" | "running" | "open_in_cli" } ] }
+    "state": "idle" | "running" | "open_in_cli", "openIn": "desktop" | "cli" | null } ] }
 ```
 
 `folder` is `null` when agy doesn't report one (chats started in the interactive CLI) and none has
@@ -89,7 +89,7 @@ been assigned with `chat.set_folder`. `running` means a turn started from the ap
 `{ "chatId": "…" }`. Returns the conversation as it is now (read fresh from agy, see bridge.md).
 
 ```json
-{ "ok": true, "chatId": "…", "state": "idle" | "running" | "open_in_cli",
+{ "ok": true, "chatId": "…", "state": "idle" | "running" | "open_in_cli", "openIn": "desktop" | "cli" | null,
   "readable": true | false, "unreadableReason": "desktop_app" | "cli_unsaved" | null,
   "context": { "used": 51234, "size": 1048576 } | null,
   "options": { "model": "…", "effort": "…", "mode": "…" },

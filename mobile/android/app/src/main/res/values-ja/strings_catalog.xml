@@ -207,6 +207,8 @@
     <string name="only_your_phone_can_read_them_you_can_change_thi">お使いの端末のみが読み取れます。これは後で「設定」から変更できます。</string>
     <string name="open_a_chat_to_see_how_much_of_the_context_windo">チャットを開くと、コンテキストウィンドウの使用量を確認できます。</string>
     <string name="open_in_browser">ブラウザで開く</string>
+    <string name="open_in_antigravity_on_x_updating_live_close_it">%sのAntigravityで開いています · リアルタイム更新中。ここから返信するには、そちらで閉じてください。</string>
+    <string name="open_in_antigravity_updating_live_close_it_there">Antigravityで開いています · リアルタイム更新中。ここから返信するには、そちらで閉じてください。</string>
     <string name="open_in_the_agy_cli_on_x_updating_live_close_it">%sのagy CLIで開いています · リアルタイム更新中。ここから返信するには、そちらで閉じてください。</string>
     <string name="open_in_the_agy_cli_updating_live_close_it_there">agy CLIで開いています · リアルタイム更新中。ここから返信するには、そちらで閉じてください。</string>
     <string name="open_sidebar">サイドバーを開く</string>
