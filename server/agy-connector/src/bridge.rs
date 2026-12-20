@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use data_encoding::HEXLOWER;
-use crate::acp::{AcpProcess, Inbound, find_agy};
+use crate::acp::{AcpConfig, AcpProcess, Inbound, find_agy, valid_app_data_dir, valid_auth_method};
 use crate::push::{Event, Pusher};
 use crate::update;
 use serde::de::DeserializeOwned;
@@ -80,9 +80,63 @@ pub fn valid_chat_id(id: &str) -> bool {
     (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-fn presence_dir() -> PathBuf {
+pub const DESKTOP_APP_DATA_DIR: &str = "antigravity";
+pub const CLI_APP_DATA_DIR: &str = "antigravity-cli";
+
+/// Resolves which directory name under `~/.gemini/` to target (`antigravity` for Desktop,
+/// `antigravity-cli` for CLI). Priority: `AGY_APP_DATA_DIR` env > `config.json` `app_data_dir`
+/// > `"antigravity-cli"` (upstream default; switch with `agy-connector set-target desktop`).
+/// Invalid or unsafe directory names (e.g. path traversal or flags) are ignored.
+pub fn resolve_app_data_dir(data_dir: &Path) -> String {
+    if let Ok(env_dir) = std::env::var("AGY_APP_DATA_DIR") {
+        let trimmed = env_dir.trim();
+        if valid_app_data_dir(trimmed) {
+            return trimmed.to_string();
+        }
+        if !trimmed.is_empty() {
+            warn!("ignoring invalid AGY_APP_DATA_DIR value");
+        }
+    }
+    let config: Value = load_json(&data_dir.join("config.json"));
+    if let Some(cfg_dir) = config.get("app_data_dir").and_then(Value::as_str).map(str::trim) {
+        if valid_app_data_dir(cfg_dir) {
+            return cfg_dir.to_string();
+        }
+        if !cfg_dir.is_empty() {
+            warn!("ignoring invalid app_data_dir in config.json");
+        }
+    }
+    CLI_APP_DATA_DIR.to_string()
+}
+
+/// Resolves the ACP authentication method (`auto`, `none`, `gemini-api-key`, `oauth-personal`,
+/// `agent-platform`). Priority: `AGY_AUTH_METHOD` env > `config.json` `auth_method` > `None` (auto).
+pub fn resolve_auth_method(data_dir: &Path) -> Option<String> {
+    if let Ok(env_auth) = std::env::var("AGY_AUTH_METHOD") {
+        let trimmed = env_auth.trim();
+        if valid_auth_method(trimmed) {
+            return Some(trimmed.to_string());
+        }
+        if !trimmed.is_empty() {
+            warn!("ignoring invalid AGY_AUTH_METHOD value");
+        }
+    }
+    let config: Value = load_json(&data_dir.join("config.json"));
+    config
+        .get("auth_method")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| valid_auth_method(s))
+        .map(String::from)
+}
+
+fn app_data_root(app_data_dir: &str) -> PathBuf {
     let home = crate::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    home.join(".gemini").join("antigravity-cli").join("presence")
+    home.join(".gemini").join(app_data_dir)
+}
+
+fn presence_dir_for(app_data_dir: &str) -> PathBuf {
+    app_data_root(app_data_dir).join("presence")
 }
 
 /// Whether another process holds an exclusive lock on `<dir>/<id>.lock`. Never reads the file.
@@ -101,18 +155,17 @@ pub fn lock_held_at(dir: &Path, id: &str) -> bool {
     }
 }
 
-fn open_in_cli(id: &str) -> bool {
-    lock_held_at(&presence_dir(), id)
+fn open_in_app(presence_dir: &Path, id: &str) -> bool {
+    lock_held_at(presence_dir, id)
 }
 
-fn chats_open_in_cli() -> HashSet<String> {
-    let dir = presence_dir();
-    let Ok(listing) = fs::read_dir(&dir) else { return HashSet::new() };
+fn chats_open_in_app(presence_dir: &Path) -> HashSet<String> {
+    let Ok(listing) = fs::read_dir(presence_dir) else { return HashSet::new() };
     let mut open = HashSet::new();
     for entry in listing.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if let Some(id) = name.strip_suffix(".lock")
-            && lock_held_at(&dir, id)
+            && lock_held_at(presence_dir, id)
         {
             open.insert(id.to_owned());
         }
@@ -758,8 +811,8 @@ pub fn too_broad(folder: &str) -> bool {
 }
 
 /// Where agy keeps the artifacts it writes for each chat (plans, walkthroughs, notes).
-fn artifact_root() -> PathBuf {
-    presence_dir().parent().map(|p| p.join("brain")).unwrap_or_default()
+fn artifact_root_for(app_data_dir: &str) -> PathBuf {
+    app_data_root(app_data_dir).join("brain")
 }
 
 /// A link from an agent reply (`file:///abs/path#L3-L9`, `/abs/path` or `rel/path`) as a path,
@@ -1141,10 +1194,10 @@ struct State {
 }
 
 impl State {
-    fn chat_state(&self, id: &str) -> &'static str {
+    fn chat_state(&self, presence_dir: &Path, id: &str) -> &'static str {
         if self.turns.contains_key(id) {
             "running"
-        } else if open_in_cli(id) {
+        } else if open_in_app(presence_dir, id) {
             "open_in_cli"
         } else {
             "idle"
@@ -1184,6 +1237,8 @@ struct ReadChat {
 pub struct Bridge {
     computer: [String; 3],
     data_dir: PathBuf,
+    app_data_dir: String,
+    acp_config: AcpConfig,
     pusher: Option<Arc<Pusher>>,
     update_note: StdMutex<Option<String>>,
     state: Mutex<State>,
@@ -1195,6 +1250,9 @@ pub struct Bridge {
 impl Bridge {
     pub fn new(host: String, model: String, os: String, dir: PathBuf, pusher: Option<Arc<Pusher>>) -> Arc<Self> {
         let (host_name, hardware_model, os_version, data_dir) = (host, model, os, dir);
+        let app_data_dir = resolve_app_data_dir(&data_dir);
+        let auth_method = resolve_auth_method(&data_dir);
+        let acp_config = AcpConfig { app_data_dir: Some(app_data_dir.clone()), auth_method };
         let saved = Saved {
             folders: load_json(&data_dir.join("chat_folders.json")),
             turbo: load_json(&data_dir.join("turbo_chats.json")),
@@ -1205,6 +1263,8 @@ impl Bridge {
         Arc::new(Self {
             computer: [host_name, hardware_model, os_version],
             data_dir,
+            app_data_dir,
+            acp_config,
             pusher,
             update_note: StdMutex::new(None),
             state: Mutex::new(State::default()),
@@ -1212,6 +1272,38 @@ impl Bridge {
             main: Mutex::new(None),
             preparing: Mutex::new(()),
         })
+    }
+
+    pub fn app_data_dir(&self) -> &str {
+        &self.app_data_dir
+    }
+
+    /// Distinguishes whether this connector targets Antigravity Desktop (`"desktop"`)
+    /// or the agy CLI (`"cli"`).
+    pub fn target_kind(&self) -> &'static str {
+        if self.app_data_dir == CLI_APP_DATA_DIR {
+            "cli"
+        } else {
+            "desktop"
+        }
+    }
+
+    /// Returns which local client currently holds the presence lock for `chat_id`
+    /// (`Some("desktop")` or `Some("cli")`), or `None` if unlocked.
+    fn open_in_source(&self, chat_id: &str) -> Option<&'static str> {
+        if open_in_app(&self.presence_dir(), chat_id) {
+            Some(self.target_kind())
+        } else {
+            None
+        }
+    }
+
+    fn presence_dir(&self) -> PathBuf {
+        presence_dir_for(&self.app_data_dir)
+    }
+
+    fn artifact_root(&self) -> PathBuf {
+        artifact_root_for(&self.app_data_dir)
     }
 
     fn no_folder(&self) -> PathBuf {
@@ -1311,7 +1403,7 @@ impl Bridge {
                     before.take();
                     continue;
                 }
-                let now_open = chats_open_in_cli();
+                let now_open = chats_open_in_app(&bridge.presence_dir());
                 if let Some(prev) = &before {
                     let released: Vec<String> = {
                         let mut st = bridge.state.lock().await;
@@ -1355,7 +1447,7 @@ impl Bridge {
         if let Some(alive) = slot.as_ref().filter(|p| p.is_alive()) {
             return Ok(Arc::clone(alive));
         }
-        let proc = match AcpProcess::start(&self.no_folder(), None).await {
+        let proc = match AcpProcess::start(&self.no_folder(), None, &self.acp_config).await {
             Ok(p) => p,
             Err(e) => return Err(agy_down(e)),
         };
@@ -1385,7 +1477,7 @@ impl Bridge {
         if fs::metadata(&log).is_ok_and(|m| m.len() > READER_LOG_LIMIT) {
             let _ = fs::remove_file(&log);
         }
-        let proc = AcpProcess::start(&self.no_folder(), Some(&log)).await.map_err(agy_down)?;
+        let proc = AcpProcess::start(&self.no_folder(), Some(&log), &self.acp_config).await.map_err(agy_down)?;
         self.state.lock().await.agy_info = Some(proc.agent_info());
         Ok(proc)
     }
@@ -1691,6 +1783,7 @@ impl Bridge {
             .collect();
         Ok(json!({
             "protocol": PROTOCOL,
+            "target": self.target_kind(),
             "computer": { "os": self.computer[2], "model": self.computer[1], "name": self.computer[0] },
             "agy": { "name": agy.get("name"), "version": agy.get("version") },
             "connector": {
@@ -1716,12 +1809,14 @@ impl Bridge {
         let rows: Vec<Value> = chats
             .iter()
             .map(|c| {
+                let open_in = self.open_in_source(&c.id);
                 json!({
                     "id": c.id,
                     "title": c.title,
                     "folder": self.folder_for(Some(c), &c.id),
                     "updated": c.updated,
-                    "state": st.chat_state(&c.id),
+                    "state": st.chat_state(&self.presence_dir(), &c.id),
+                    "openIn": open_in,
                 })
             })
             .collect();
@@ -1754,6 +1849,7 @@ impl Bridge {
                 return Ok(json!({
                     "chatId": chat,
                     "state": "running",
+                    "openIn": null,
                     "readable": true,
                     "unreadableReason": null,
                     "context": conv.context_json(),
@@ -1762,7 +1858,8 @@ impl Bridge {
                 }));
             }
         }
-        let locked = open_in_cli(&chat);
+        let open_in = self.open_in_source(&chat);
+        let locked = open_in.is_some();
         if locked {
             self.state.lock().await.cli_waiters.insert(chat.clone(), Instant::now());
         }
@@ -1771,6 +1868,7 @@ impl Bridge {
             json!({
                 "chatId": chat,
                 "state": state,
+                "openIn": open_in,
                 "readable": false,
                 "unreadableReason": reason,
                 "context": null,
@@ -1796,6 +1894,7 @@ impl Bridge {
         Ok(json!({
             "chatId": chat,
             "state": state,
+            "openIn": open_in,
             "readable": true,
             "unreadableReason": null,
             "context": read.conv.context_json(),
@@ -2006,7 +2105,7 @@ impl Bridge {
         };
         let path = link_path(&link, folder.as_deref()).ok_or_else(|| bad("not a file link"))?;
         let mut allowed: Vec<PathBuf> = self.all_known_folders().await.into_iter().map(PathBuf::from).collect();
-        allowed.push(artifact_root());
+        allowed.push(self.artifact_root());
         let private = self.data_dir.clone();
         let read = tokio::task::spawn_blocking(move || -> Outcome<Value> {
             let full = readable_file(&path, &allowed, &private)
@@ -2160,9 +2259,14 @@ impl Bridge {
                 if !valid_chat_id(&chat) {
                     return Err(bad("invalid chatId"));
                 }
-                if open_in_cli(&chat) {
+                if let Some(source) = self.open_in_source(&chat) {
                     self.state.lock().await.cli_waiters.insert(chat.clone(), Instant::now());
-                    return Err(BridgeError::new("open_in_cli", "the agy CLI has this chat open"));
+                    let msg = if source == "desktop" {
+                        "Antigravity Desktop has this chat open"
+                    } else {
+                        "the agy CLI has this chat open"
+                    };
+                    return Err(BridgeError::new("open_in_cli", msg));
                 }
                 let (running_here, on_desktop, seen_before, others_running) = {
                     let st = self.state.lock().await;
@@ -2350,9 +2454,10 @@ impl Bridge {
         let watcher = {
             let flag = touched.clone();
             let id = chat.clone();
+            let pdir = self.presence_dir();
             tokio::spawn(async move {
                 loop {
-                    if open_in_cli(&id) {
+                    if open_in_app(&pdir, &id) {
                         flag.store(true, Ordering::SeqCst);
                     }
                     tokio::time::sleep(Duration::from_secs(1)).await;

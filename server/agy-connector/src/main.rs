@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! `agy-connector`: lets the AGY Remote app drive the agy CLI on this computer over iroh QUIC.
+//! `agy-connector`: lets the AGY Remote app drive Antigravity (Desktop or CLI) on this computer over iroh QUIC.
 
 mod acp;
 mod bridge;
@@ -69,12 +69,36 @@ enum Command {
     SetAutoUpdate { state: Toggle },
     /// Allow or forbid Turbo mode (every request allowed without asking) from the phone.
     SetTurbo { state: Toggle },
+    /// Switch target between Antigravity Desktop (`antigravity`) and agy CLI (`antigravity-cli`).
+    SetTarget { target: Target },
+    /// Set ACP authentication method (`auto`, `none`, `gemini-api-key`, `oauth-personal`, `agent-platform`).
+    SetAuth { method: AuthMethod },
+    /// Sign in for the current target via `agy acp --app-data-dir <dir> --login`.
+    Login,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Toggle {
     On,
     Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Target {
+    Desktop,
+    Cli,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum AuthMethod {
+    Auto,
+    None,
+    #[value(name = "gemini-api-key")]
+    GeminiApiKey,
+    #[value(name = "oauth-personal")]
+    OauthPersonal,
+    #[value(name = "agent-platform")]
+    AgentPlatform,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -486,6 +510,7 @@ fn show_check(what: &str, reply: &Value) -> Result<(), String> {
 
 async fn run_check(dir: PathBuf) -> Result<(), String> {
     let bridge = Bridge::new(machine_name(), hardware_model(), os_version(), dir, None);
+    println!("target app_data_dir: {}", bridge.app_data_dir());
     let ask = |method: &'static str, params: Value| {
         let b = bridge.clone();
         async move { b.handle("check", method, &params).await.unwrap_or_else(|e| json!({ "ok": false, "error": { "code": "internal", "message": e } })) }
@@ -721,6 +746,7 @@ async fn run_up(dir: PathBuf, verbose: bool) -> Result<(), String> {
     spawn_dht_publisher(endpoint.clone(), secret_bytes, dir.clone(), [identity.host_name.clone(), hw, os]);
 
     if verbose {
+        println!("target: {}", bridge.app_data_dir());
         println!("endpoint id: {}", ticket.endpoint_id);
         println!("relay: {}", ticket.relay_url.as_deref().unwrap_or("none"));
         println!("addresses: {}", ticket.addrs.join(", "));
@@ -1103,6 +1129,45 @@ async fn run(cli: Cli) -> Result<(), String> {
                 println!("Turbo mode can be picked on the phone.");
             } else {
                 println!("Turbo mode is off: every request asks first, also in chats that used Turbo.");
+            }
+            Ok(())
+        }
+        Command::SetTarget { target } => {
+            let app_dir = match target {
+                Target::Desktop => bridge::DESKTOP_APP_DATA_DIR,
+                Target::Cli => bridge::CLI_APP_DATA_DIR,
+            };
+            let mut cfg = read_config_file(&dir);
+            cfg["app_data_dir"] = json!(app_dir);
+            write_config_file(&dir, &cfg)?;
+            println!("Target set to {app_dir}. Restart agy-connector (`agy-connector down && agy-connector up`) to apply.");
+            Ok(())
+        }
+        Command::SetAuth { method } => {
+            let val = match method {
+                AuthMethod::Auto => "auto",
+                AuthMethod::None => "none",
+                AuthMethod::GeminiApiKey => "gemini-api-key",
+                AuthMethod::OauthPersonal => "oauth-personal",
+                AuthMethod::AgentPlatform => "agent-platform",
+            };
+            let mut cfg = read_config_file(&dir);
+            cfg["auth_method"] = json!(val);
+            write_config_file(&dir, &cfg)?;
+            println!("ACP auth method set to {val}. Restart agy-connector to apply.");
+            Ok(())
+        }
+        Command::Login => {
+            let binary = acp::find_agy()
+                .ok_or("agy CLI not found: install Antigravity's agy CLI (looked in ~/.gemini/bin, PATH and ~/.local/bin)")?;
+            let app_dir = bridge::resolve_app_data_dir(&dir);
+            println!("Running `agy acp --app-data-dir {app_dir} --login`...");
+            let status = std::process::Command::new(&binary)
+                .args(["acp", "--app-data-dir", &app_dir, "--login"])
+                .status()
+                .map_err(|e| format!("failed to run {}: {e}", binary.display()))?;
+            if !status.success() {
+                return Err(format!("agy login exited with {status}"));
             }
             Ok(())
         }

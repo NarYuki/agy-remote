@@ -24337,6 +24337,26 @@
         }
       }
     },
+    "Open in Antigravity on %@ · updating live. Close it there to reply here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のAntigravityで開いています · リアルタイム更新中。ここから返信するには、そちらで閉じてください。"
+          }
+        }
+      }
+    },
+    "Open in Antigravity · updating live. Close it there to reply here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravityで開いています · リアルタイム更新中。ここから返信するには、そちらで閉じてください。"
+          }
+        }
+      }
+    },
     "Open in the agy CLI on %@ · updating live. Close it there to reply here." : {
       "localizations" : {
         "ar" : {

@@ -209,6 +209,8 @@
     <string name="only_your_phone_can_read_them_you_can_change_thi">Only your phone can read them. You can change this later in Settings.</string>
     <string name="open_a_chat_to_see_how_much_of_the_context_windo">Open a chat to see how much of the context window it uses.</string>
     <string name="open_in_browser">Open in Browser</string>
+    <string name="open_in_antigravity_on_x_updating_live_close_it">Open in Antigravity on %s · updating live. Close it there to reply here.</string>
+    <string name="open_in_antigravity_updating_live_close_it_there">Open in Antigravity · updating live. Close it there to reply here.</string>
     <string name="open_in_the_agy_cli_on_x_updating_live_close_it">Open in the agy CLI on %s · updating live. Close it there to reply here.</string>
     <string name="open_in_the_agy_cli_updating_live_close_it_there">Open in the agy CLI · updating live. Close it there to reply here.</string>
     <string name="open_sidebar">Open sidebar</string>

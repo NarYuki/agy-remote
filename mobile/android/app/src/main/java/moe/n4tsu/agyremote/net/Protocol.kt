@@ -151,6 +151,8 @@ data class ChatSummary(
     val host: String = "", val updatedAt: Long = parseIsoMillis(updated),
     /** The connector's revision of the transcript, when it sends one. */
     val revision: String? = null,
+    /** Which local client holds the chat lock (`desktop` or `cli`), when [state] is [ChatState.OPEN_IN_CLI]. */
+    val openIn: String? = null,
 ) {
     /** Changes whenever the chat's transcript may have changed (iOS changeStamp). */
     val changeStamp: String get() = "$updatedAt|${revision.orEmpty()}"
@@ -161,7 +163,7 @@ data class ChatSummary(
             val rev = if (o.has("revision") && !o.isNull("revision")) o.opt("revision")?.toString() else null
             return ChatSummary(id, o.optString("title"),
                 o.str("folder")?.let(Folder::normalize)?.ifEmpty { null }, o.optString("updated"), ChatState.from(o.str("state")),
-                revision = rev)
+                revision = rev, openIn = o.str("openIn"))
         }
     }
 }

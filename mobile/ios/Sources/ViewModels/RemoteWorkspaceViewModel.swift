@@ -413,6 +413,9 @@ final class RemoteWorkspaceViewModel {
     /// The chat on screen accepts a new turn (not open in the CLI, not an unreadable one).
     var isChatAvailable: Bool { !isOpenInCli && !(unreadableReason != nil && !viewHasMessages) }
     var isOpenInCli: Bool { chatState == .openInCli }
+    var openInSource: ChatSummary.OpenSource {
+        selectedChatId.flatMap { id in chats.first { $0.id == id }?.openIn } ?? .cli
+    }
     /// Something runs anywhere: a turn from this phone, or one the computers report.
     var anyRunning: Bool { !localRunning.isEmpty || !runningChatIds.isEmpty }
     var selectedBaseModel: AgyBaseModel? {

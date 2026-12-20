@@ -120,7 +120,7 @@ struct ComposerAreaView: View {
         }
         if viewModel.isOpenInCli {
             let host = viewModel.selectedDevice?.name
-            OpenInCliNotice(hostName: host ?? "").transition(AnyTransition.melt)
+            OpenInCliNotice(hostName: host ?? "", source: viewModel.openInSource).transition(AnyTransition.melt)
         }
         if let limit = viewModel.quotaNoticeLimit, viewModel.quotaNoticeRemaining != nil {
             QuotaLowNotice(limit: limit) {
