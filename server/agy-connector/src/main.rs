@@ -73,8 +73,17 @@ enum Command {
     SetTarget { target: Target },
     /// Set ACP authentication method (`auto`, `none`, `gemini-api-key`, `oauth-personal`, `agent-platform`).
     SetAuth { method: AuthMethod },
+    /// Configure Desktop presence lock handling (`active` [default], `strict`, or `off`).
+    SetDesktopLock { mode: DesktopLockArg },
     /// Sign in for the current target via `agy acp --app-data-dir <dir> --login`.
     Login,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DesktopLockArg {
+    Active,
+    Strict,
+    Off,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -510,7 +519,7 @@ fn show_check(what: &str, reply: &Value) -> Result<(), String> {
 
 async fn run_check(dir: PathBuf) -> Result<(), String> {
     let bridge = Bridge::new(machine_name(), hardware_model(), os_version(), dir, None);
-    println!("target app_data_dir: {}", bridge.app_data_dir());
+    println!("target app_data_dir: {} (desktop_lock: {})", bridge.app_data_dir(), bridge.desktop_lock_mode().as_str());
     let ask = |method: &'static str, params: Value| {
         let b = bridge.clone();
         async move { b.handle("check", method, &params).await.unwrap_or_else(|e| json!({ "ok": false, "error": { "code": "internal", "message": e } })) }
@@ -1155,6 +1164,18 @@ async fn run(cli: Cli) -> Result<(), String> {
             cfg["auth_method"] = json!(val);
             write_config_file(&dir, &cfg)?;
             println!("ACP auth method set to {val}. Restart agy-connector to apply.");
+            Ok(())
+        }
+        Command::SetDesktopLock { mode } => {
+            let val = match mode {
+                DesktopLockArg::Active => "active",
+                DesktopLockArg::Strict => "strict",
+                DesktopLockArg::Off => "off",
+            };
+            let mut cfg = read_config_file(&dir);
+            cfg["desktop_lock"] = json!(val);
+            write_config_file(&dir, &cfg)?;
+            println!("Desktop lock mode set to {val}. Restart agy-connector to apply.");
             Ok(())
         }
         Command::Login => {

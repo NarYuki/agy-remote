@@ -83,6 +83,61 @@ pub fn valid_chat_id(id: &str) -> bool {
 pub const DESKTOP_APP_DATA_DIR: &str = "antigravity";
 pub const CLI_APP_DATA_DIR: &str = "antigravity-cli";
 
+/// How presence locks are evaluated when targeting Antigravity Desktop.
+/// Unlike the agy CLI (one process per chat), Antigravity Desktop's hub language server
+/// keeps `presence/<id>.lock` held for every chat opened during the session even after
+/// switching to another chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopLockMode {
+    /// Treat a Desktop chat as locked only while its lock is held AND its conversation DB/WAL
+    /// was modified recently (i.e. Desktop is actively running a turn).
+    Active,
+    /// Treat any chat with `presence/<id>.lock` held as locked (same as CLI).
+    Strict,
+    /// Never block Desktop chats based on presence locks.
+    Off,
+}
+
+impl DesktopLockMode {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "active" => Some(Self::Active),
+            "strict" => Some(Self::Strict),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Strict => "strict",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// Recent-write window for `DesktopLockMode::Active`.
+const DESKTOP_ACTIVE_WINDOW: Duration = Duration::from_secs(6);
+
+/// Resolves Desktop lock behavior. Priority: `AGY_DESKTOP_LOCK` env > `config.json` `desktop_lock` > `Active`.
+pub fn resolve_desktop_lock_mode(data_dir: &Path) -> DesktopLockMode {
+    if let Ok(env_val) = std::env::var("AGY_DESKTOP_LOCK") {
+        if let Some(m) = DesktopLockMode::parse(&env_val) {
+            return m;
+        }
+        if !env_val.trim().is_empty() {
+            warn!("ignoring invalid AGY_DESKTOP_LOCK value");
+        }
+    }
+    let config: Value = load_json(&data_dir.join("config.json"));
+    config
+        .get("desktop_lock")
+        .and_then(Value::as_str)
+        .and_then(DesktopLockMode::parse)
+        .unwrap_or(DesktopLockMode::Active)
+}
+
 /// Resolves which directory name under `~/.gemini/` to target (`antigravity` for Desktop,
 /// `antigravity-cli` for CLI). Priority: `AGY_APP_DATA_DIR` env > `config.json` `app_data_dir`
 /// > `"antigravity-cli"` (upstream default; switch with `agy-connector set-target desktop`).
@@ -137,6 +192,27 @@ fn app_data_root(app_data_dir: &str) -> PathBuf {
 
 fn presence_dir_for(app_data_dir: &str) -> PathBuf {
     app_data_root(app_data_dir).join("presence")
+}
+
+fn conversations_dir_for(app_data_dir: &str) -> PathBuf {
+    app_data_root(app_data_dir).join("conversations")
+}
+
+/// Whether `<conversations_dir>/<id>.db` or `.db-wal` was modified within `window`.
+pub fn chat_recently_written(conversations_dir: &Path, id: &str, window: Duration) -> bool {
+    if !valid_chat_id(id) {
+        return false;
+    }
+    for ext in ["db-wal", "db"] {
+        let path = conversations_dir.join(format!("{id}.{ext}"));
+        if let Ok(meta) = fs::metadata(&path)
+            && let Ok(modified) = meta.modified()
+            && modified.elapsed().is_ok_and(|age| age <= window)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether another process holds an exclusive lock on `<dir>/<id>.lock`. Never reads the file.
@@ -1194,10 +1270,10 @@ struct State {
 }
 
 impl State {
-    fn chat_state(&self, presence_dir: &Path, id: &str) -> &'static str {
+    fn chat_state(&self, id: &str, locked: bool) -> &'static str {
         if self.turns.contains_key(id) {
             "running"
-        } else if open_in_app(presence_dir, id) {
+        } else if locked {
             "open_in_cli"
         } else {
             "idle"
@@ -1238,6 +1314,7 @@ pub struct Bridge {
     computer: [String; 3],
     data_dir: PathBuf,
     app_data_dir: String,
+    desktop_lock: DesktopLockMode,
     acp_config: AcpConfig,
     pusher: Option<Arc<Pusher>>,
     update_note: StdMutex<Option<String>>,
@@ -1251,6 +1328,7 @@ impl Bridge {
     pub fn new(host: String, model: String, os: String, dir: PathBuf, pusher: Option<Arc<Pusher>>) -> Arc<Self> {
         let (host_name, hardware_model, os_version, data_dir) = (host, model, os, dir);
         let app_data_dir = resolve_app_data_dir(&data_dir);
+        let desktop_lock = resolve_desktop_lock_mode(&data_dir);
         let auth_method = resolve_auth_method(&data_dir);
         let acp_config = AcpConfig { app_data_dir: Some(app_data_dir.clone()), auth_method };
         let saved = Saved {
@@ -1264,6 +1342,7 @@ impl Bridge {
             computer: [host_name, hardware_model, os_version],
             data_dir,
             app_data_dir,
+            desktop_lock,
             acp_config,
             pusher,
             update_note: StdMutex::new(None),
@@ -1278,6 +1357,10 @@ impl Bridge {
         &self.app_data_dir
     }
 
+    pub fn desktop_lock_mode(&self) -> DesktopLockMode {
+        self.desktop_lock
+    }
+
     /// Distinguishes whether this connector targets Antigravity Desktop (`"desktop"`)
     /// or the agy CLI (`"cli"`).
     pub fn target_kind(&self) -> &'static str {
@@ -1288,10 +1371,41 @@ impl Bridge {
         }
     }
 
-    /// Returns which local client currently holds the presence lock for `chat_id`
-    /// (`Some("desktop")` or `Some("cli")`), or `None` if unlocked.
+    fn is_chat_locked(&self, chat_id: &str) -> bool {
+        if self.target_kind() == "cli" {
+            return open_in_app(&self.presence_dir(), chat_id);
+        }
+        match self.desktop_lock {
+            DesktopLockMode::Off => false,
+            DesktopLockMode::Strict => open_in_app(&self.presence_dir(), chat_id),
+            DesktopLockMode::Active => {
+                open_in_app(&self.presence_dir(), chat_id)
+                    && chat_recently_written(&self.conversations_dir(), chat_id, DESKTOP_ACTIVE_WINDOW)
+            }
+        }
+    }
+
+    fn locked_chats(&self) -> HashSet<String> {
+        let held = chats_open_in_app(&self.presence_dir());
+        if self.target_kind() == "cli" {
+            return held;
+        }
+        match self.desktop_lock {
+            DesktopLockMode::Off => HashSet::new(),
+            DesktopLockMode::Strict => held,
+            DesktopLockMode::Active => {
+                let cdir = self.conversations_dir();
+                held.into_iter()
+                    .filter(|id| chat_recently_written(&cdir, id, DESKTOP_ACTIVE_WINDOW))
+                    .collect()
+            }
+        }
+    }
+
+    /// Returns which local client currently blocks `chat_id` (`Some("desktop")` or `Some("cli")`),
+    /// or `None` if replies from mobile are allowed.
     fn open_in_source(&self, chat_id: &str) -> Option<&'static str> {
-        if open_in_app(&self.presence_dir(), chat_id) {
+        if self.is_chat_locked(chat_id) {
             Some(self.target_kind())
         } else {
             None
@@ -1300,6 +1414,10 @@ impl Bridge {
 
     fn presence_dir(&self) -> PathBuf {
         presence_dir_for(&self.app_data_dir)
+    }
+
+    fn conversations_dir(&self) -> PathBuf {
+        conversations_dir_for(&self.app_data_dir)
     }
 
     fn artifact_root(&self) -> PathBuf {
@@ -1403,7 +1521,7 @@ impl Bridge {
                     before.take();
                     continue;
                 }
-                let now_open = chats_open_in_app(&bridge.presence_dir());
+                let now_open = bridge.locked_chats();
                 if let Some(prev) = &before {
                     let released: Vec<String> = {
                         let mut st = bridge.state.lock().await;
@@ -1815,7 +1933,7 @@ impl Bridge {
                     "title": c.title,
                     "folder": self.folder_for(Some(c), &c.id),
                     "updated": c.updated,
-                    "state": st.chat_state(&self.presence_dir(), &c.id),
+                    "state": st.chat_state(&c.id, open_in.is_some()),
                     "openIn": open_in,
                 })
             })
@@ -2451,24 +2569,29 @@ impl Bridge {
         self.emit(&chat, json!({ "event": "turn.chat", "chatId": chat, "folder": folder })).await;
 
         let touched = Arc::new(AtomicBool::new(false));
-        let watcher = {
+        let watch_lock = self.target_kind() == "cli" || self.desktop_lock == DesktopLockMode::Strict;
+        let watcher = if watch_lock {
             let flag = touched.clone();
             let id = chat.clone();
             let pdir = self.presence_dir();
-            tokio::spawn(async move {
+            Some(tokio::spawn(async move {
                 loop {
                     if open_in_app(&pdir, &id) {
                         flag.store(true, Ordering::SeqCst);
                     }
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
-            })
+            }))
+        } else {
+            None
         };
         let began = Instant::now();
         let result = proc
             .call("session/prompt", json!({ "sessionId": chat, "prompt": content }), PROMPT_TIMEOUT)
             .await;
-        watcher.abort();
+        if let Some(w) = watcher {
+            w.abort();
+        }
         let seconds = (began.elapsed().as_secs_f64() * 10.0).round() / 10.0;
 
         let (stopped, title, reply_text, slot) = {
@@ -2529,7 +2652,10 @@ impl Bridge {
                 info!("turn in {chat} ended after {seconds}s");
                 Ok(())
             }
-            Err(e) if !proc.is_alive() => Err(agy_down(e)),
+            Err(e) if !proc.is_alive() => {
+                self.restart_main().await;
+                Err(agy_down(e))
+            }
             Err(e) => Err(BridgeError::new("internal", e)),
         }
     }
@@ -2929,5 +3055,25 @@ mod tests {
         assert_eq!(rfc3339(UNIX_EPOCH + Duration::from_secs(1_764_000_000)), "2025-11-24T16:00:00Z");
         assert_eq!(rfc3339(UNIX_EPOCH), "1970-01-01T00:00:00Z");
         assert_eq!(rfc3339(UNIX_EPOCH + Duration::from_secs(951_782_400)), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn desktop_lock_mode_parsing() {
+        assert_eq!(DesktopLockMode::parse("active"), Some(DesktopLockMode::Active));
+        assert_eq!(DesktopLockMode::parse("STRICT"), Some(DesktopLockMode::Strict));
+        assert_eq!(DesktopLockMode::parse("off"), Some(DesktopLockMode::Off));
+        assert_eq!(DesktopLockMode::parse("invalid"), None);
+    }
+
+    #[test]
+    fn recent_chat_write_detection() {
+        let dir = std::env::temp_dir().join(format!("agy-recent-write-{}", fresh_id()));
+        fs::create_dir_all(&dir).unwrap();
+        let id = "11111111-2222-3333-4444-555555555555";
+        assert!(!chat_recently_written(&dir, id, Duration::from_secs(6)));
+        fs::write(dir.join(format!("{id}.db-wal")), b"wal").unwrap();
+        assert!(chat_recently_written(&dir, id, Duration::from_secs(6)));
+        assert!(!chat_recently_written(&dir, "../escape", Duration::from_secs(6)));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
